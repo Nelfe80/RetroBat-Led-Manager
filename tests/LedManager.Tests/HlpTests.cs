@@ -89,3 +89,66 @@ public class HlpTests
         Assert.All(panel.Colors.Values, c => Assert.Equal(0,c));
     }
 }
+
+public class HlpExtendedTests
+{
+    [Fact]
+    public void FlashRestoresLatestBaseEvenWhenColorChanges()
+    {
+        var p = new TimedPanel();
+        p.Update("SLOT 1 RED",0);
+        p.Update("FLASH 1 WHITE 50",1);
+        p.Update("SLOT 1 BLUE",5);
+        Assert.Equal(0xffffff,p.Frame[5]);
+        Assert.True(p.Update(null,51));
+        Assert.Equal(255,p.Frame[5]);
+        p.Update("FLASH START BLUE 30",55);
+        p.Update("CLEAR",56);
+        Assert.False(p.Update(null,100));
+        Assert.Equal(0,p.Frame[14]);
+    }
+
+    [Fact]
+    public void ReadPhysicalPagesAndStageReactiveBeforeRgbCommit()
+    {
+        List<byte[]> stages = new();
+        using var session = new HlpSession(b => {
+            var r = new byte[64]; r[0]=(byte)(128+b[0]); r[1]=b[1];
+            switch(b[0])
+            {
+                case 1:
+                    "GPHL"u8.CopyTo(r.AsSpan(3)); r[7]=1;
+                    Array.Fill<byte>(r,255,18,25); break;
+                case 2:
+                    r[3]=b[3]; r[60]=9; r[6]=r[8]=1;
+                    r[9]=b[3] switch {10=>18,12=>16,_=>6};
+                    r[13]=5; break;
+                case 3:
+                    Array.Copy(b,3,r,3,5); Array.Copy(b,4,r,8,4);
+                    r[28]=r[29]=1; break;
+                case 16: stages.Add(b); break;
+            }
+            return r;
+        });
+        session.Identify();
+        Assert.Equal(3,session.Map().Count());
+        session.Claim();
+        session.Show(new Dictionary<short,int>{{5,255}});
+        Assert.Equal(new byte[]{9,6},stages.Select(b=>b[3]));
+        Assert.Equal(0,stages[0][2]&1);
+        Assert.Equal(1,stages[1][2]&1);
+    }
+}
+
+public class DdpTests
+{
+    [Fact]
+    public void RgbPanelHasCorrectByteOffsetAndPush()
+    {
+        var packet = ExternalBoards.Ddp(new Dictionary<short,int>{{5,0xaabbcc},{14,0x112233}},100);
+        Assert.Equal(40,packet.Length);
+        Assert.Equal(new byte[]{65,0,1,1,0,0,1,44,0,30,170,187,204},packet[..13]);
+        Assert.Equal(new byte[]{17,34,51},packet[^3..]);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>ExternalBoards.Ddp(new Dictionary<short,int>(),-1));
+    }
+}

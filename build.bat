@@ -22,6 +22,11 @@ if %ERRORLEVEL% neq 0 (
     exit /b %ERRORLEVEL%
 )
 
+dotnet publish "%~dp0src\Gp2040CommandSender" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o "%~dp0.temp\hlp"
+if errorlevel 1 exit /b 1
+copy /Y "%~dp0.temp\hlp\Gp2040CommandSender.exe" "%~dp0" >nul
+if errorlevel 1 exit /b 1
+
 call "%~dp0build-Setup.bat" --no-pause
 if %ERRORLEVEL% neq 0 (
     echo.

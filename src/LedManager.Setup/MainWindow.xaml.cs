@@ -165,7 +165,8 @@ public partial class MainWindow : Window
 
     private void RebuildActiveView()
     {
-        if (NavMonitor.IsChecked == true)
+        if (NavBoards.IsChecked == true) ShowBoards();
+        else if (NavMonitor.IsChecked == true)
         {
             ShowMonitor();
         }
@@ -185,6 +186,15 @@ public partial class MainWindow : Window
         {
             ShowHome();
         }
+    }
+
+    private void NavBoards_Checked(object sender, RoutedEventArgs e) => ShowBoards();
+
+    private void ShowBoards()
+    {
+        if (ContentHost is null) return;
+        DisposeViews();
+        ContentHost.Content = new BoardsView(_root);
     }
 
     private void NavHome_Checked(object sender, RoutedEventArgs e) => ShowHome();
@@ -301,6 +311,7 @@ public partial class MainWindow : Window
 
     private void ApplyShellTexts()
     {
+        NavBoards.Content = L.T("Cartes LED", "LED boards");
         NavHome.Content = L.T("Accueil", "Home");
         NavMonitor.Content = L.T("Panel virtuel", "Virtual panel");
         NavSystems.Content = L.T("Mes systèmes", "My systems");

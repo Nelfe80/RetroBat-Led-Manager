@@ -32,8 +32,55 @@ public sealed class HlpSession(Func<byte[],byte[]> exchange) : IDisposable
         if ((hello[18] & 0x7d) != 0x7d || !Has(39,6) || !Has(41,0) ||
             new[] {1,3,4,16,33}.Any(cmd => !Has(19,cmd)))
             throw new IOException("Missing HLP RGB action capabilities");
+        capabilities = hello;
         ready = true;
         return Convert.ToHexString(hello, 9, 8);
+    }
+
+    private byte[] capabilities = [];
+    private readonly HashSet<short> reactive = new();
+
+    public IEnumerable<string> Map()
+    {
+        if (!ready) throw new InvalidOperationException();
+        if ((capabilities[19] & 4) == 0) yield break;
+        uint state = 0;
+        foreach (var (page, stride) in new (byte,int)[] { (10,18), (12,16), (14,6) })
+        {
+            if ((capabilities[35+page/8] & (1 << (page%8))) == 0) continue;
+            ushort start = 0;
+            while (true)
+            {
+                var reply = Send(2, write: b =>
+                {
+                    b[3] = page;
+                    BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(4),start);
+                    BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(6),state);
+                });
+                var next = BinaryPrimitives.ReadUInt32LittleEndian(reply.AsSpan(60));
+                var total = BitConverter.ToUInt16(reply,6);
+                int count = reply[8];
+                if (next == 0 || state != 0 && next != state || reply[3] != page ||
+                    BitConverter.ToUInt16(reply,4) != start || reply[9] != stride ||
+                    count * stride > 48 || start + count > total || total > 4096 ||
+                    (count == 0 && start != total)) throw new IOException("Invalid HLP page");
+                state = next;
+                for (int i=0; i<count; i++)
+                {
+                    var p = 12 + i * stride;
+                    short action = BitConverter.ToInt16(reply,p+(page == 12 ? 7 : 1));
+                    if (page == 14 && (capabilities[40] & 2) != 0) reactive.Add(action);
+                    yield return page switch
+                    {
+                        10 => $"Input {reply[p]} → action {action}, lights {BitConverter.ToUInt16(reply,p+16)}",
+                        12 => $"LED {BitConverter.ToUInt16(reply,p)} × {BitConverter.ToUInt16(reply,p+2)} → action {action}, pin {reply[p+6]}, XY {reply[p+13]},{reply[p+14]}",
+                        _ => $"Reactive pin {reply[p]} → action {action}"
+                    };
+                }
+                start += (ushort)count;
+                if (start >= total) break;
+            }
+        }
     }
 
     public void Claim()
@@ -71,9 +118,16 @@ public sealed class HlpSession(Func<byte[],byte[]> exchange) : IDisposable
     public void Show(IReadOnlyDictionary<short,int> colors)
     {
         if (holder == 0 || colors.Count is <1 or >11) throw new InvalidOperationException();
-        var reply = Send(0x10, 1, b =>
+        var mono = colors.Where(pair => reactive.Contains(pair.Key)).ToDictionary();
+        if (mono.Count != 0) Stage(mono,9,0);
+        Stage(colors,6,1);
+    }
+
+    private void Stage(IReadOnlyDictionary<short,int> colors, byte mode, byte commit)
+    {
+        var reply = Send(0x10, commit, b =>
         {
-            b[3] = 6; // action, RGB
+            b[3] = mode;
             b[4] = (byte)colors.Count;
             int pos = 5;
             foreach (var (action, rgb) in colors)

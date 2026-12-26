@@ -1,6 +1,19 @@
 using HidSharp;
 using Gp2040CommandSender;
 
+try
+{
+    if (args is ["pac-scan"]) return ExternalBoards.Pac(null,null,1);
+    if (args is ["daemon","--sender",var player,var driver,var address,var offset])
+    {
+        int first = int.Parse(offset);
+        if (driver == "--wled") return ExternalBoards.Wled(player,address,first);
+        if (driver == "--pac") return ExternalBoards.Pac(player,address,first);
+        return 2;
+    }
+}
+catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+
 if (args is not ["scan"] && args is not ["daemon", "--sender", _, "--board", _])
 {
     Console.Error.WriteLine("scan | daemon --sender P1 --board <16 hex digits>");
@@ -32,26 +45,18 @@ foreach (var device in DeviceList.Local.GetHidDevices())
             throw new IOException("No matching HLP reply");
         });
         var id = session.Identify();
-        if (scan) { Console.WriteLine($"GP2040-CE HLP 1.x {id}"); found = true; continue; }
-        if (!id.Equals(args[4], StringComparison.OrdinalIgnoreCase)) continue;
-        session.Claim();
-        Console.WriteLine($"READY sender={args[2]}");
-        var panel = new Panel();
-        using var input = new StreamReader(Console.OpenStandardInput());
-        var line = input.ReadLineAsync();
-        long next = Environment.TickCount64 + 600;
-        while (true)
+        if (scan)
         {
-            if (Environment.TickCount64 >= next)
-            {
-                session.Claim();
-                next = Environment.TickCount64 + 600;
-            }
-            if (!line.Wait(50)) continue;
-            if (line.Result is null or "QUIT" or "EXIT") return 0;
-            if (panel.Apply(line.Result)) session.Show(panel.Colors);
-            line = input.ReadLineAsync();
+            var map = session.Map().ToArray();
+            Console.WriteLine($"GP2040-CE HLP 1.x {id}");
+            Console.WriteLine(id + " · " + string.Join("\n", map));
+            found = true;
+            continue;
         }
+        if (!id.Equals(args[4], StringComparison.OrdinalIgnoreCase)) continue;
+        _ = session.Map().ToArray();
+        session.Claim();
+        return SenderLoop.Run(args[2],session.Show,session.Claim);
     }
     catch (Exception ex) { Console.Error.WriteLine($"HLP: {ex.Message}"); }
 }

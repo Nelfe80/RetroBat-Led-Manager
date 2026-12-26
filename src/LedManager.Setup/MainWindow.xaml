@@ -62,6 +62,8 @@
                     <RadioButton x:Name="NavGames" Style="{StaticResource NavItem}" Tag="&#xE7FC;"
                                  Content="Mes jeux" GroupName="nav"
                                  Checked="NavGames_Checked"/>
+                    <RadioButton x:Name="NavBoards" Style="{StaticResource NavItem}" Tag="&#xE964;"
+                                 Content="Cartes LED" GroupName="nav" Checked="NavBoards_Checked"/>
                     <RadioButton x:Name="NavWizard" Style="{StaticResource NavItem}" Tag="&#xE90F;"
                                  Content="Assistant matériel" GroupName="nav"
                                  Checked="NavWizard_Checked"/>
